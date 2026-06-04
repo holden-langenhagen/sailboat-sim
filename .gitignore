@@ -1,0 +1,23 @@
+# ── ROS2 colcon build artifacts ────────────────────────────────────────────────
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# ── Python ─────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+
+# ── ArduPilot SITL runtime files (generated inside containers) ─────────────────
+*.tlog
+*.tlog.bak
+mav.tlog*
+eeprom.bin
+logs/
+
+# ── OS / editor ────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/

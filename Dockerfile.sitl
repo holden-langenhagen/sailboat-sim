@@ -1,0 +1,70 @@
+FROM ubuntu:22.04
+
+ARG ARDUPILOT_TAG=Rover-4.5
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV TZ=UTC
+ENV PYTHONDONTWRITEBYTECODE=1
+
+# ── Base system packages ───────────────────────────────────────────────────────
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git \
+        sudo \
+        curl \
+        wget \
+        lsb-release \
+        tzdata \
+        python3 \
+        python3-pip \
+        python3-dev \
+        python3-setuptools \
+        python3-wheel \
+        build-essential \
+        ccache \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Non-root user required by install-prereqs-ubuntu.sh ───────────────────────
+RUN useradd -m -s /bin/bash ardupilot \
+    && echo "ardupilot ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
+
+# ── Clone ArduPilot ────────────────────────────────────────────────────────────
+RUN git clone --depth=1 \
+        --branch ${ARDUPILOT_TAG} \
+        https://github.com/ArduPilot/ardupilot.git /ardupilot \
+    && git -C /ardupilot submodule update --init --recursive \
+    && chown -R ardupilot:ardupilot /ardupilot
+
+WORKDIR /ardupilot
+
+# Docker's USER instruction does not set $USER or $HOME; the prereqs script
+# calls "sudo usermod -a -G dialout $USER" and fails if $USER is empty.
+ENV USER=ardupilot
+ENV HOME=/home/ardupilot
+USER ardupilot
+
+# ── Install ArduPilot build prerequisites ─────────────────────────────────────
+RUN Tools/environment_install/install-prereqs-ubuntu.sh -y
+ENV PATH="/home/ardupilot/.local/bin:${PATH}"
+
+# ── Build ArduRover SITL binary ───────────────────────────────────────────────
+# --jobs=$(nproc) parallelises the C++ compilation across all available cores.
+RUN ./waf configure --board=sitl \
+    && ./waf rover --jobs=$(nproc)
+
+# ── Switch back to root for system-wide runtime dependencies and scripts ───────
+USER root
+
+# ── Install MAVProxy and pymavlink system-wide ────────────────────────────────
+RUN pip3 install --upgrade pip \
+    && pip3 install mavproxy pymavlink
+
+# ── Copy runtime scripts ───────────────────────────────────────────────────────
+COPY scripts/start_sitl.sh /start_sitl.sh
+COPY scripts/wind /wind_scripts
+RUN chmod +x /start_sitl.sh
+
+# ── Expose MAVLink ports ───────────────────────────────────────────────────────
+EXPOSE 14550/udp
+EXPOSE 14551/udp
+
+ENTRYPOINT ["/start_sitl.sh"]

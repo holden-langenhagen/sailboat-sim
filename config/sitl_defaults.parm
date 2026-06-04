@@ -1,0 +1,35 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# sitl_defaults.parm  —  SITL physics and sensor simulation defaults
+#
+# These parameters control the simulation environment (wind, sensor noise, etc.).
+# They are separate from boat_params.parm so you can reset the physics without
+# touching boat geometry. Wind scripts will override SIM_WIND_* at runtime.
+# ══════════════════════════════════════════════════════════════════════════════
+
+# ── Wind ──────────────────────────────────────────────────────────────────────
+# Starting wind at simulation launch. Wind scripts override these at runtime.
+# SIM_WIND_DIR: direction the wind is coming FROM (0=N, 90=E, 180=S, 270=W).
+SIM_WIND_SPD,4.0          # m/s  (~8 knots — moderate breeze)
+SIM_WIND_DIR,270.0        # degrees (Westerly — common in Gulf of Maine)
+SIM_WIND_TURBULANCE,0.1   # 0=smooth, 1=very gusty (note: ArduPilot spells it without 'n')
+
+# ── Simulation speedup ────────────────────────────────────────────────────────
+# 1 = real time.  >1 speeds up the sim (useful for long-distance testing).
+# Do not exceed 10x; physics become unstable above that.
+SIM_SPEEDUP,1
+
+# ── GPS simulation ────────────────────────────────────────────────────────────
+SIM_GPS_ENABLE,1
+SIM_GPS_DELAY,1           # GPS delay in sensor steps (0-5)
+SIM_GPS_NOISE,0.30        # Horizontal position noise in metres
+
+# ── IMU simulation ────────────────────────────────────────────────────────────
+SIM_ACC_RND,0.30          # Accelerometer noise (m/s²)
+SIM_GYR_RND,0.010         # Gyro noise (rad/s)
+
+# ── Compass simulation ────────────────────────────────────────────────────────
+SIM_MAG_NOISE,0.020       # Magnetometer noise
+
+# ── Barometer ─────────────────────────────────────────────────────────────────
+SIM_BARO_DISABLE,0        # 0 = baro enabled (needed for altitude/depth)
+SIM_BARO_NOISE,0.500      # Baro noise in Pascals

@@ -1,0 +1,43 @@
+FROM ros:humble
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# ── ROS2 packages: MAVROS + dev tools ─────────────────────────────────────────
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ros-humble-mavros \
+        ros-humble-mavros-extras \
+        ros-humble-mavros-msgs \
+        ros-humble-foxglove-bridge \
+        python3-colcon-common-extensions \
+        python3-rosdep \
+        python3-pip \
+        git \
+        vim \
+        nano \
+        iputils-ping \
+        netcat \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── GeographicLib datasets required by MAVROS EKF/sensor fusion ───────────────
+# Try the packaged script first; fall back to downloading from MAVROS upstream.
+RUN /opt/ros/humble/lib/mavros/install_geographiclib_datasets.sh \
+    || (wget -qO /tmp/install_geo.sh \
+         https://raw.githubusercontent.com/mavlink/mavros/ros2/mavros/scripts/install_geographiclib_datasets.sh \
+       && chmod +x /tmp/install_geo.sh \
+       && /tmp/install_geo.sh \
+       && rm /tmp/install_geo.sh)
+
+# ── Shell environment: source ROS2 and workspace on every bash session ─────────
+RUN echo "source /opt/ros/humble/setup.bash" >> /root/.bashrc \
+    && echo 'if [ -f /ros2_ws/install/setup.bash ]; then source /ros2_ws/install/setup.bash; fi' \
+       >> /root/.bashrc
+
+# ── Workspace directory (volume-mounted at runtime) ───────────────────────────
+RUN mkdir -p /ros2_ws/src
+WORKDIR /ros2_ws
+
+# ── Startup script ────────────────────────────────────────────────────────────
+COPY scripts/start_ros2.sh /start_ros2.sh
+RUN chmod +x /start_ros2.sh
+
+ENTRYPOINT ["/start_ros2.sh"]

@@ -1,0 +1,33 @@
+{
+  "customTileUrl": "",
+  "disabledTopics": [
+    "/mavros/sim_state/global_position"
+  ],
+  "followTopic": "/mavros/global_position/global",
+  "followFrame": "",
+  "layer": "satellite",
+  "topicColors": {},
+  "zoomLevel": 14,
+  "maxNativeZoom": 18,
+  "topicConfig": {
+    "/mavros/global_position/global": {
+      "historyMode": "previous",
+      "pointSize": 6
+    },
+    "/mavros/global_position/raw/fix": {
+      "historyMode": "none",
+      "pointSize": 6,
+      "pointDisplayMode": "diamond"
+    },
+    "/mavros/sim_state/global_position": {
+      "historyMode": "none",
+      "pointSize": 6
+    },
+    "/sailboat/target": {
+      "historyMode": "none",
+      "pointSize": 6
+    }
+  },
+  "layers": [],
+  "foxglovePanelTitle": "sailboat-sim"
+}

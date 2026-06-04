@@ -1,0 +1,79 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# boat_params.parm  —  ArduPilot sailboat parameters
+#
+# Edit these values to match your real boat, then restart the simulation.
+# Parameters here ALWAYS override the EEPROM on startup (see WIPE_EEPROM in .env).
+#
+# Format:  PARAM_NAME,value
+# Reference: https://ardupilot.org/rover/docs/parameters.html
+# ══════════════════════════════════════════════════════════════════════════════
+
+# ── Frame ─────────────────────────────────────────────────────────────────────
+FRAME_CLASS,2           # 2 = Sailboat (Rover frame type)
+SAIL_ENABLE,1           # Enable sail controller
+
+# ── Wind vane (SITL simulated sensor) ─────────────────────────────────────────
+# WNDVN_TYPE 10     = SITL apparent-wind direction sensor.
+# WNDVN_SPEED_ENA 1 = enable wind speed sensor (disabled by default).
+# WNDVN_SPEED_TYPE 10 = SITL wind speed sensor.
+# Without WNDVN_SPEED_ENA + WNDVN_SPEED_TYPE the autopilot reports 0 m/s wind
+# speed regardless of SIM_WIND_SPD.
+WNDVN_TYPE,10
+WNDVN_SPEED_ENA,1
+WNDVN_SPEED_TYPE,10
+
+# ── Sail geometry ─────────────────────────────────────────────────────────────
+# Tune these for your sail plan.
+# SAIL_ANGLE_IDEAL: angle of attack at which the sail generates max drive force.
+#   Typical range 20-30 degrees. Start at 25.
+SAIL_ANGLE_IDEAL,25
+
+# SAIL_ANGLE_MIN / MAX: physical limits of sheet travel (servo degrees).
+SAIL_ANGLE_MIN,0
+SAIL_ANGLE_MAX,90
+
+# SAIL_NO_GO_ANGLE: half-angle of the no-go zone either side of the wind.
+#   A tight-winded boat: 35-40 deg. A cruiser: 45-55 deg.
+SAIL_NO_GO_ANGLE,45
+
+# SAIL_HEEL_ANGLE: max heel before the controller dumps the sail (reefing).
+#   Typical value 20-40 deg depending on stability.
+SAIL_HEEL_ANGLE,35
+
+# ── Motor / auxiliary thruster ────────────────────────────────────────────────
+# Set SAIL_MOTOR_LEAK to 0 if you have no auxiliary thruster (pure sailboat).
+# Set to 1 to allow motor assist when sailing upwind in light air.
+SAIL_MOTOR_LEAK,0
+
+# ── Navigation ────────────────────────────────────────────────────────────────
+# WP_RADIUS: distance (m) at which a waypoint is considered reached.
+WP_RADIUS,8
+
+# CRUISE_SPEED: target boat speed over ground in m/s (~2 m/s ≈ 4 knots).
+CRUISE_SPEED,2.0
+
+# CRUISE_THROTTLE: throttle % when motor assist is enabled (0-100).
+CRUISE_THROTTLE,50
+
+# ── Attitude estimation ───────────────────────────────────────────────────────
+EK3_ENABLE,1
+EK2_ENABLE,0
+
+# ── Compass ───────────────────────────────────────────────────────────────────
+COMPASS_ENABLE,1
+
+# ── Tacking / jibing tuning ───────────────────────────────────────────────────
+# SAIL_XTRACK_MAX: cross-track error (m) that triggers a tack.
+SAIL_XTRACK_MAX,15
+
+# ── Rudder PID (tune to your boat's turning response) ─────────────────────────
+# These are reasonable starting defaults for a 5-10 m monohull.
+ATC_STR_RAT_P,0.800
+ATC_STR_RAT_I,0.200
+ATC_STR_RAT_D,0.010
+ATC_STR_RAT_FF,0.200
+
+# ── Speed PID ─────────────────────────────────────────────────────────────────
+ATC_SPEED_P,0.200
+ATC_SPEED_I,0.050
+ATC_SPEED_D,0.000

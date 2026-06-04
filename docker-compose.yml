@@ -1,0 +1,62 @@
+services:
+
+  sitl:
+    build:
+      context: .
+      dockerfile: Dockerfile.sitl
+      args:
+        ARDUPILOT_TAG: ${ARDUPILOT_TAG:-Rover-4.5}
+    image: sailboat-sitl:latest
+    container_name: sailboat-sitl
+    environment:
+      - SIM_HOME_LAT=${SIM_HOME_LAT:-43.5}
+      - SIM_HOME_LON=${SIM_HOME_LON:--68.5}
+      - SIM_HOME_ALT=${SIM_HOME_ALT:-0}
+      - SIM_HOME_HDG=${SIM_HOME_HDG:-0}
+      - WIPE_EEPROM=${WIPE_EEPROM:-true}
+      - MAVLINK_GCS_PORT=${MAVLINK_GCS_PORT:-14550}
+    ports:
+      # Maps a host port to the container's MAVLink listener for wind scripts and
+      # other tools running on Windows.  Uses a different host port than 14550 so
+      # Mission Planner can still bind 14550 without a Docker conflict.
+      - "${MAVLINK_EXT_PORT:-14552}:14550/udp"
+    volumes:
+      - ./config:/config:ro
+      - ./scripts/wind:/wind_scripts:ro
+    networks:
+      - sailnet
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f ardurover || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  ros2:
+    build:
+      context: .
+      dockerfile: Dockerfile.ros2
+    image: sailboat-ros2:latest
+    container_name: sailboat-ros2
+    environment:
+      - ROS_DOMAIN_ID=0
+      - MAVROS_FCU_URL=${MAVROS_FCU_URL:-udp://:14551@}
+    ports:
+      - "8765:8765"   # Foxglove Studio WebSocket bridge
+    volumes:
+      - ./ros2_ws:/ros2_ws
+    networks:
+      - sailnet
+    depends_on:
+      sitl:
+        condition: service_started
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+
+networks:
+  sailnet:
+    driver: bridge
