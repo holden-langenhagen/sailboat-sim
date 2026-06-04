@@ -372,8 +372,10 @@ sailboat-sim/
 ├── docker-compose.yml          — Service definitions and port mappings
 ├── .env                        — Editable config (home position, ports, ArduPilot tag)
 ├── Dockerfile.sitl             — ArduPilot SITL image (Ubuntu 22.04 + waf build)
-├── Dockerfile.ros2             — ROS2 Humble + MAVROS image
+├── Dockerfile.ros2             — ROS2 Humble + MAVROS + foxglove_bridge image
 ├── .dockerignore
+├── .gitignore
+├── foxglovelayout.json         — Foxglove Studio saved layout (GPS track + waypoint trail)
 │
 ├── config/
 │   ├── boat_params.parm        — Sailboat ArduPilot parameters (edit for your boat)
@@ -381,7 +383,7 @@ sailboat-sim/
 │
 ├── scripts/
 │   ├── start_sitl.sh           — SITL container entrypoint
-│   ├── start_ros2.sh           — ROS2 container entrypoint (starts MAVROS)
+│   ├── start_ros2.sh           — ROS2 container entrypoint (MAVROS + foxglove_bridge)
 │   ├── reset_sim.sh            — Force EEPROM wipe and restart
 │   └── wind/
 │       ├── wind_base.py        — pymavlink base class (shared by all scripts)
@@ -393,7 +395,6 @@ sailboat-sim/
 └── ros2_ws/                    — Volume-mounted ROS2 workspace
     └── src/
         └── sailboat_planning/  — Example package (copy and extend)
-            ├── package.xml
             ├── package.xml
             ├── setup.py
             ├── setup.cfg              — routes console_scripts to lib/ (required by ros2 run)
@@ -459,3 +460,7 @@ Valid values (branch names on https://github.com/ArduPilot/ardupilot):
 - `Rover-4.4`, `Rover-4.3` — older stable branches
 - `master` — bleeding edge
 - A specific release tag, e.g. `ArduRover-4.5.7`
+
+---
+
+*Built with [Claude Code](https://claude.ai/code)*
