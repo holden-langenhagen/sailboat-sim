@@ -33,7 +33,7 @@ if [ -f "/ardupilot/Tools/autotest/default_params/sailboat.parm" ]; then
     echo "Loading sailboat SITL defaults."
     DEFAULTS="${DEFAULTS},/ardupilot/Tools/autotest/default_params/sailboat.parm"
 fi
-DEFAULTS="${DEFAULTS},/config/boat_params.parm,/config/sitl_defaults.parm"
+DEFAULTS="${DEFAULTS},/config/boat_params.parm,/config/sitl_defaults.parm,/config/physics_tuning.parm"
 
 # ── Start ardurover SITL in background ────────────────────────────────────────
 /ardupilot/build/sitl/bin/ardurover \

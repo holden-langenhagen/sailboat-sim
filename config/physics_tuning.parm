@@ -1,0 +1,267 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# physics_tuning.parm  —  Physical realism tuning for the sailboat SITL
+#
+# PURPOSE
+#   This file documents and exposes every parameter that controls how closely
+#   the simulation matches a real sailboat.  It is the last file loaded by
+#   start_sitl.sh, so values here override boat_params.parm and
+#   sitl_defaults.parm.  Edit freely; restart the sitl container to apply.
+#
+# FILE LOAD ORDER (highest number wins)
+#   1. rover.parm            — ArduPilot rover defaults
+#   2. sailboat.parm         — ArduPilot sailboat model defaults
+#   3. boat_params.parm      — Your boat geometry + controller tuning
+#   4. sitl_defaults.parm    — Simulation sensor noise + starting wind
+#   5. physics_tuning.parm   — Environment conditions + realism overrides (THIS FILE)
+#
+# ══════════════════════════════════════════════════════════════════════════════
+# HARDCODED PHYSICS CONSTANTS (cannot be changed with parameters)
+#
+# These values are compiled into the ArduPilot SITL binary.  They live in:
+#   libraries/SITL/SIM_Sailboat.h   — mass, sail_area
+#   libraries/SITL/SIM_Sailboat.cpp — turning_circle, steering_angle_max,
+#                                     hull_drag coefficient (0.5 in sq(speed)*0.5f)
+#
+#   Constant            Default    Real-world equivalent
+#   ─────────────────── ─────────  ──────────────────────────────────────────────
+#   mass                2.0 kg     A full-size monohull is 200–5000 kg.
+#                                  Affects: acceleration, deceleration time constant,
+#                                  inertia through tacks/jibes.
+#   sail_area           1.0        Dimensionless multiplier; scales all aero forces.
+#                                  A real working sail is 5–50 m².  Higher values
+#                                  make the boat more responsive to wind.
+#   turning_circle      1.8 m      Minimum turning diameter.  A real 8 m boat is
+#                                  ~15–25 m.  Affects tacking agility and track error.
+#   steering_angle_max  35°        Maximum rudder deflection angle used in the
+#                                  turning-circle formula.  Typical real value 35–45°.
+#   hull_drag coeff     0.5        In hull_drag = sq(speed) * 0.5.  Higher = more
+#                                  drag, lower top speed.  No units; adjust with
+#                                  turning_circle and mass to match boat VMG curves.
+#
+# HOW TO CHANGE HARDCODED VALUES
+#   These are in the ArduPilot C++ source that is compiled inside the Docker image.
+#   Changing them requires editing the source and rebuilding the image.
+#
+#   Recommended approach — add a patch layer to Dockerfile.sitl AFTER the
+#   existing "Build ArduRover SITL binary" section:
+#
+#     # ── Patch SITL sailboat physics for your boat ──────────────────────────
+#     # Adjust the sed patterns to match the values you want.
+#     RUN sed -i 's/float mass = 2\.0f;/float mass = 200.0f;/' \
+#             /ardupilot/libraries/SITL/SIM_Sailboat.h \
+#          && sed -i 's/float sail_area = 1\.0f;/float sail_area = 8.0f;/' \
+#             /ardupilot/libraries/SITL/SIM_Sailboat.h \
+#          && sed -i 's/turning_circle(1\.8f)/turning_circle(18.0f)/' \
+#             /ardupilot/libraries/SITL/SIM_Sailboat.cpp
+#
+#   IMPORTANT: sed patterns must match the exact whitespace and literal dots in
+#   the source.  Run `docker exec -it sailboat-sitl grep -n "float mass" \
+#   /ardupilot/libraries/SITL/SIM_Sailboat.h` to confirm the exact string before
+#   writing the sed command.
+#
+#   After editing Dockerfile.sitl, rebuild with:
+#     docker compose build sitl
+#   This recompiles all of ArduPilot (~25–40 min first build, faster with cache
+#   if only the patch layer changed).  Then:
+#     docker compose up
+#
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+# ── SECTION 1: WIND ───────────────────────────────────────────────────────────
+#
+# These override the starting values in sitl_defaults.parm.  Wind scripts
+# (scripts/wind/) can update them live at runtime without a restart.
+#
+# SIM_WIND_SPD: True wind speed in m/s.
+#   0      = no wind (boat will not sail)
+#   2–4    = light breeze (slow sailing, may need motor assist)
+#   5–8    = moderate breeze (good sailing conditions, Beaufort 3–4)
+#   10–14  = strong breeze / near-gale (test heavy-air handling)
+#SIM_WIND_SPD,4.0       # set in sitl_defaults.parm
+
+# SIM_WIND_DIR: Direction the wind is coming FROM, degrees (0=N, 90=E, 270=W).
+# Convention matches meteorological standard and Mission Planner wind display.
+# Lake Mascoma prevailing wind is typically SW–W (210–270°).
+#SIM_WIND_DIR,270.0     # set in sitl_defaults.parm
+
+# SIM_WIND_TURBULANCE: Turbulence intensity 0.0–1.0.
+#   0.0  = perfectly laminar (unrealistic but useful for algorithm debugging)
+#   0.1  = light open-water chop (default)
+#   0.3  = gusty conditions near shore / trees
+#   0.6+ = severe turbulence (stress-testing controller robustness)
+#SIM_WIND_TURBULANCE,0.1  # set in sitl_defaults.parm
+
+# SIM_WIND_T: Wind speed scaling law.
+#   0 = SQRT  — force scales with sqrt of speed deviation (gentler gusts)
+#   1 = SQUARE — force scales with speed² (harder, more impulsive gusts)
+# SQUARE (1) is closer to real aerodynamic behaviour; SQRT (0) is smoother
+# and more forgiving during initial algorithm development.
+SIM_WIND_T,0
+
+
+# ── SECTION 2: SAIL TYPE ──────────────────────────────────────────────────────
+#
+# SIM_SAIL_TYPE: Sets which aerodynamic model the physics engine uses.
+#   0 = Traditional sheeted mainsail
+#       Sail angle is controlled by mainsheet servo (SERVO4).
+#       Sail is always on the downwind side; can only be trimmed, not rotated
+#       past the centreline.  Use this for a conventional Bermuda-rig boat.
+#   1 = Rotating wing sail (direct actuation)
+#       Sail can rotate to either side of the boat and operates as a symmetric
+#       aerofoil (like an Optimist wingsail or catamaran wing).
+#       Use this for a wingsailed cat or an autonomous racing dinghy.
+SIM_SAIL_TYPE,0
+
+
+# ── SECTION 3: WAVE / SEA STATE SIMULATION ────────────────────────────────────
+#
+# Wave simulation is OFF by default.  Enable it to test pitch/roll disturbance
+# rejection and wave-induced heading perturbations.
+#
+# HOW WAVES WORK IN THE SIM
+#   The model advances wave phase based on boat velocity relative to wave
+#   propagation speed.  Wave slope applies a roll/pitch angular perturbation
+#   and a vertical (heave) acceleration each tick.  There is no hydrodynamic
+#   coupling between wave orbital velocity and boat velocity.
+#
+# SIM_WAVE_ENABLE:
+#   0 = off
+#   1 = roll/pitch perturbations only
+#   2 = roll/pitch + vertical heave acceleration
+SIM_WAVE_ENABLE,0
+
+# SIM_WAVE_LENGTH: Distance between wave crests in metres.
+#   Use the Beaufort reference table below to set a realistic wavelength.
+SIM_WAVE_LENGTH,10.0
+
+# SIM_WAVE_AMP: Wave height (crest-to-trough) in metres.
+#   Half this value is the amplitude used in slope calculations.
+SIM_WAVE_AMP,0.5
+
+# SIM_WAVE_DIR: Direction waves are TRAVELLING TOWARD, degrees (0=N, 90=E).
+#   Usually set close to wind direction; swell can differ by 30–90° from wind.
+SIM_WAVE_DIR,270.0
+
+# SIM_WAVE_SPEED: Wave propagation speed in m/s.
+#   Deep-water relationship: speed ≈ sqrt(g × wavelength / (2π))
+#   For a 10 m wave: sqrt(9.81 × 10 / 6.28) ≈ 3.95 m/s
+#   For a 25 m wave: sqrt(9.81 × 25 / 6.28) ≈ 6.25 m/s
+#   The default of 0.5 m/s is unrealistically slow; increase it with wavelength.
+SIM_WAVE_SPEED,0.5
+
+#
+# BEAUFORT SCALE REFERENCE — set SIM_WAVE_* to match expected conditions:
+#
+#   Beaufort  Description        Wind (m/s)  Wave Ht (m)  Wavelength (m)  Wave Speed (m/s)
+#   ────────  ─────────────────  ──────────  ───────────  ──────────────  ────────────────
+#   1         Light air          0.3–1.5     0.1          ~1              ~1.3
+#   2         Light breeze       1.6–3.3     0.2          ~3              ~2.2
+#   3         Gentle breeze      3.4–5.5     0.6          ~8              ~3.5
+#   4         Moderate breeze    5.6–7.9     1.0          ~15             ~4.8
+#   5         Fresh breeze       8.0–10.7    2.0          ~25             ~6.3
+#   6         Strong breeze      10.8–13.8   3.0          ~40             ~7.9
+#   7         Near gale          13.9–17.1   4.0          ~60             ~9.7
+#
+# Example — Lake Mascoma moderate-day conditions (Beaufort 3):
+#   SIM_WAVE_ENABLE,1
+#   SIM_WAVE_LENGTH,8.0
+#   SIM_WAVE_AMP,0.6
+#   SIM_WAVE_SPEED,3.5
+
+
+# ── SECTION 4: TIDAL CURRENT ─────────────────────────────────────────────────
+#
+# Adds a constant current to the boat's earth-frame velocity.  The boat must
+# work against it on upwind legs and will be carried by it downwind.
+# Useful for testing waypoint tracking under persistent drift.
+#
+# SIM_TIDE_DIR: Direction the current flows TOWARD, degrees (0=N, 90=E).
+#   For Lake Mascoma there is no tide; use this to simulate river current or
+#   wind-driven surface current.
+SIM_TIDE_DIR,0.0
+
+# SIM_TIDE_SPEED: Current speed in m/s.
+#   0.0        = no current (default)
+#   0.1–0.3    = mild lake/river current
+#   0.5–1.0    = moderate tidal or river current
+#   1.5–3.0    = strong tidal narrows (stress test)
+#   Note: CRUISE_SPEED in boat_params.parm is ~2 m/s — a current above this
+#   will prevent the boat from making progress to windward.
+SIM_TIDE_SPEED,0.0
+
+
+# ── SECTION 5: WIND VANE SENSOR FILTERING ────────────────────────────────────
+#
+# The SITL wind vane reads apparent wind from the physics state and applies
+# a first-order low-pass filter before passing data to the autopilot.
+# Tighter filters (lower Hz) smooth noise but add lag.  Looser filters
+# (higher Hz) are more responsive but noisier.
+#
+# WNDVN_DIR_FILT: Low-pass filter on apparent wind DIRECTION (Hz).
+#   0.1  = heavily smoothed, ~10 s time constant (dampens rapid oscillations)
+#   0.5  = default (moderate lag, ~2 s time constant)
+#   2.0  = fast response, ~0.5 s (may be noisy in turbulence)
+#   Match this to your real vane's mechanical inertia and damping.
+#WNDVN_DIR_FILT,0.5     # default; set in sailboat.parm / AP defaults
+
+# WNDVN_SPEED_FILT: Low-pass filter on apparent wind SPEED (Hz).
+#   Same range as DIR_FILT.  Cup anemometers have more lag than sonic sensors.
+#WNDVN_SPEED_FILT,0.5   # default
+
+# WNDVN_TRUE_FILT: Low-pass filter on the estimated TRUE wind (Hz).
+#   Used internally by the wind estimator that fuses vane data + GPS speed.
+#   0.05 = very slow (20 s time constant) — default, filters out boat manoeuvres
+#   0.1  = moderate (10 s)
+#   Real-world: leave at default unless you observe persistent wind-estimate lag
+#   that affects tacking decisions.
+#WNDVN_TRUE_FILT,0.05   # default
+
+
+# ── SECTION 6: CROSS-REFERENCE — parameters in boat_params.parm ──────────────
+#
+# The following parameters are SET in boat_params.parm.  They are listed here
+# for reference with notes on how to calibrate them to a real boat.
+# DO NOT duplicate them here — edit boat_params.parm to change them.
+#
+# SAIL_NO_GO_ANGLE (default 45°)
+#   Half-angle of the no-go zone either side of the true wind.
+#   Measure on your real boat by sailing progressively closer to the wind until
+#   speed drops to zero.  Typical values:
+#     35–40°  High-performance racing dinghy or skiff
+#     42–48°  Cruising monohull
+#     50–60°  Heavy displacement cruiser or cat
+#
+# SAIL_ANGLE_IDEAL (default 25°)
+#   The angle-of-attack at which the sail controller aims to trim the sail.
+#   Lower = flatter trim, faster in smooth water.
+#   Higher = fuller trim, better power in waves or light air.
+#   Tune by watching the boat's VMG (velocity-made-good) at different angles
+#   and adjusting until tacking angles and boatspeed match real observations.
+#
+# SAIL_HEEL_MAX (default 35°)
+#   Heel angle that triggers the de-power PID (dumps the sail).
+#   Set to your boat's comfortable sailing limit, not capsize angle.
+#   A heavy keelboat might tolerate 30–35°; a dinghy might be 15–20°.
+#
+# SAIL_XTRACK_MAX (default 15 m)
+#   Cross-track error (metres) that triggers a tack when beating to windward.
+#   Defines a corridor of 2 × this value wide either side of the rhumb line.
+#   Narrow (5–8 m)   = tight upwind lanes, frequent tacks, good VMG
+#   Wide  (20–30 m)  = fewer tacks, looser track, useful in gusty conditions
+#
+# ATC_STR_RAT_P / I / D / FF
+#   Rudder PID gains.  Tune by watching heading oscillation after a step change:
+#     P too low  = sluggish, large cross-track error on curves
+#     P too high = oscillates around target heading
+#     D too high = noisy servo chatter
+#     FF         = direct feed-forward; increase if steering feels laggy at speed
+#
+# CRUISE_SPEED (default 2.0 m/s ≈ 3.9 knots)
+#   The speed the autopilot targets.  Set to your boat's realistic average in
+#   the expected wind range.  Does not affect the physics — only the controller
+#   throttle target when motor assist is active.
+#
+# WP_RADIUS (default 8 m)
+#   Waypoint acceptance circle radius.  Increase for larger, slower boats or
+#   when GPS noise is high.  Decrease for precise tracking in calm water.

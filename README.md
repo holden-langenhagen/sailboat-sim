@@ -379,7 +379,9 @@ sailboat-sim/
 │
 ├── config/
 │   ├── boat_params.parm        — Sailboat ArduPilot parameters (edit for your boat)
-│   └── sitl_defaults.parm      — SITL physics defaults (wind, GPS noise, etc.)
+│   ├── sitl_defaults.parm      — SITL sensor noise + starting wind
+│   └── physics_tuning.parm     — Environment conditions + realism tuning (waves, tide,
+│                                  hardcoded-limit documentation, Beaufort reference)
 │
 ├── scripts/
 │   ├── start_sitl.sh           — SITL container entrypoint
