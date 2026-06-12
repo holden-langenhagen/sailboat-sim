@@ -21,3 +21,8 @@ Thumbs.db
 *.swp
 *.swo
 .vscode/
+
+# ── Claude Code ─────────────────────────────────────────────────────────────────
+CLAUDE.md
+SESSION_MEMORY.txt
+.claude/

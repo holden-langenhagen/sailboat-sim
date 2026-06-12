@@ -1,289 +1,210 @@
 # ArduPilot Sailboat SITL — Docker Simulation Environment
 
-A self-contained Docker environment for simulating a sailboat with ArduPilot SITL.
-Connect Mission Planner from your Windows host, write ROS2 path-planning nodes,
-tune real-boat parameters, and run custom wind scripts.
-
----
-
-## Contents
-
-- [Architecture](#architecture)
-- [Prerequisites](#prerequisites)
-- [First-time build](#first-time-build)
-- [Starting the simulation](#starting-the-simulation)
-- [Connecting Mission Planner](#connecting-mission-planner)
-- [Visualising with Foxglove Studio](#visualising-with-foxglove-studio)
-- [Running wind scripts](#running-wind-scripts)
-- [ROS2 development](#ros2-development)
-- [Tuning boat parameters](#tuning-boat-parameters)
-- [Resetting the simulation](#resetting-the-simulation)
-- [Stopping the simulation](#stopping-the-simulation)
-- [Project layout](#project-layout)
-- [Troubleshooting](#troubleshooting)
-
----
-
-## Architecture
-
-```
-Windows host
-  └─ Mission Planner ── UDP 14550 ──► Docker port 14550
-                                           │
-                             ┌─────────────┴──────────────┐
-                             │   sitl container            │
-                             │   ArduPilot Rover SITL      │
-                             │   (sailboat model)          │
-                             │   MAVProxy                  │
-                             │     ├─ udpin:0.0.0.0:14550  │  ◄── Mission Planner
-                             │     └─ udpout:ros2:14551    │  ──► MAVROS
-                             └─────────────────────────────┘
-                                           │ Docker sailnet
-                             ┌─────────────┴──────────────┐
-                             │   ros2 container            │
-                             │   ROS2 Humble + MAVROS      │
-                             │   ros2_ws/ (volume-mount)   │
-                             └─────────────────────────────┘
-```
-
-Two containers share a private Docker network (`sailnet`):
-
-| Container | Role |
-|-----------|------|
-| `sailboat-sitl` | ArduPilot Rover SITL, sailboat frame, MAVProxy router |
-| `sailboat-ros2` | ROS2 Humble + MAVROS bridge + your planning workspace |
+A self-contained Docker environment for simulating an autonomous sailboat with ArduPilot SITL. Run the simulation, connect [Mission Planner](https://ardupilot.org/planner/), visualize in [Foxglove Studio](https://studio.foxglove.dev), inject custom wind, and write ROS 2 path-planning nodes — all from Windows with no native Linux installation required.
 
 ---
 
 ## Prerequisites
 
-| Tool | Version | Notes |
-|------|---------|-------|
-| [Docker Desktop](https://www.docker.com/products/docker-desktop/) | ≥ 4.x | Enable WSL2 backend on Windows |
-| [Mission Planner](https://ardupilot.org/planner/docs/mission-planner-installation.html) | Any recent | Free download from ardupilot.org |
-| Python 3.10+ (optional) | — | Only needed to run wind scripts on your host |
-| pymavlink (optional) | — | `pip install pymavlink` — for wind scripts on host |
+Install **Docker Desktop** before anything else:
 
-> **WSL2 backend**: In Docker Desktop → Settings → General, ensure  
-> *"Use the WSL 2 based engine"* is checked.
+- [Download for Windows](https://www.docker.com/products/docker-desktop/) — enable the **WSL 2 backend** in Settings → General
+
+Optional (for connecting Mission Planner):
+- [Mission Planner](https://ardupilot.org/planner/docs/mission-planner-installation.html) — free download
+
+> **Note:** pymavlink and all other dependencies are pre-installed inside the Docker containers. You do not need to install anything else on your Windows machine.
 
 ---
 
-## First-time build
+## 1. Build
 
-> **Build time: 25–40 minutes** the first time due to ArduPilot C++ compilation.  
-> Subsequent `docker compose up` starts in ~10 seconds.
+Open a **PowerShell** terminal in the repository folder and run:
 
 ```powershell
-cd C:\Users\hcl14\sailboat-sim
 docker compose build
 ```
 
-To rebuild only one image:
-
-```powershell
-docker compose build sitl
-docker compose build ros2
-```
+> **Build time: 25–40 minutes** the first time — ArduPilot compiles from source inside the image.  
+> Subsequent `docker compose up` starts in ~10 seconds with no rebuild needed.
 
 ---
 
-## Starting the simulation
+## 2. Start the Simulation
 
 ```powershell
-cd C:\Users\hcl14\sailboat-sim
 docker compose up
 ```
 
-You should see MAVProxy startup text in the `sitl` logs and MAVROS bridge messages
-in the `ros2` logs.  To watch only one service:
+You should see two streams of log output:
 
-```powershell
-docker compose logs -f sitl
-docker compose logs -f ros2
-```
+- `sitl` — ArduPilot SITL startup text, then MAVProxy routing messages
+- `ros2` — MAVROS heartbeat messages once the SITL is ready (~30 s)
 
-To run in the background (detached):
-
-```powershell
-docker compose up -d
-```
+Leave this terminal running. Open additional terminals for the steps below.
 
 ---
 
-## Connecting Mission Planner
+## 3. Connect Mission Planner
 
-MAVProxy pushes MAVLink directly to the Windows host via `host.docker.internal`.
-Mission Planner listens (binds) on port 14550 — no Docker port mapping is involved,
-so there is no socket conflict.
-
-1. Launch Mission Planner on your Windows machine.
+1. Launch **Mission Planner** on your Windows machine.
 2. In the top-right connection dropdown, select **UDP**.
 3. Click **Connect**.
-4. In the port dialog enter **14550** (leave the host/IP field blank or as `0.0.0.0`).
+4. In the port dialog enter **14550** (leave the host/IP field blank).
 5. Click **OK**.
 
-The map should center on the Gulf of Maine and you should see the sailboat icon.
+The map should center on **Lake Mascoma, NH** and show the sailboat icon.
 
-> **Tip**: If the connection times out, check that the `sitl` container is healthy
-> and that no Windows Firewall rule is blocking inbound UDP on port 14550:
-> ```powershell
-> docker compose ps
-> netsh advfirewall firewall add rule name="ArduPilot SITL" protocol=UDP dir=in localport=14550 action=allow
-> ```
+> If the connection times out, see [Troubleshooting](#troubleshooting).
 
 ---
 
-## Visualising with Foxglove Studio
+## 4. Visualize in Foxglove Studio
 
-[Foxglove Studio](https://studio.foxglove.dev) is a free browser-based ROS 2 visualiser.
-The `foxglove_bridge` starts automatically inside the `ros2` container on port **8765**.
+[Foxglove Studio](https://studio.foxglove.dev) is a free browser-based visualizer for ROS 2. It starts automatically inside the simulation — no installation needed.
 
-### Connecting
-
-1. Open <https://studio.foxglove.dev> (or the desktop app).
+1. Open **[https://studio.foxglove.dev](https://studio.foxglove.dev)** in your browser.
 2. Click **Open connection → Foxglove WebSocket**.
 3. Enter `ws://localhost:8765` and click **Open**.
+4. Click the layout icon (top-left) → **Import from file** → select `foxglovelayout.json` from this folder.
 
-### Recommended panels
+You should see a map panel with the boat's GPS position and a breadcrumb trail.
+
+**Useful topics to add as panels:**
 
 | Panel | Topic | What you see |
 |-------|-------|-------------|
-| **Map** | `/mavros/global_position/global` | Live GPS position + breadcrumb trail |
-| **Map** | `/sailboat/target` | History of all commanded waypoints |
-| **Plot** | `/mavros/wind_estimation` | Wind speed and direction over time |
-| **Raw Messages** | `/mavros/state` | Armed / mode status |
-
-### Showing the waypoint trail
-
-The planner node publishes the active target to `/sailboat/target` as a `NavSatFix`
-every planning tick.  Foxglove accumulates every published message and plots each one
-as a separate dot, giving you a complete trail of where the planner has been
-commanding the boat.
-
-To configure the Map panel:
-1. Add a **Map** panel and set **Topic** to `/sailboat/target`.
-2. In the panel settings set **Point size** to something visible (e.g. 6).
-3. Foxglove shows all historical messages by default — no extra configuration needed.
-
-For the GPS track, add a second **Map** panel with topic
-`/mavros/global_position/global` and enable **Follow mode → Follow** to keep the
-boat centred as it moves.
-
-> **Tip**: You can overlay both layers in a single Map panel by adding multiple
-> topics — click the **+** icon next to the topic field in the panel settings.
+| Map | `/mavros/global_position/global` | Live GPS position + trail |
+| Map | `/sailboat/target` | History of commanded waypoints |
+| Plot | `/mavros/wind_estimation` | Wind speed and direction |
+| Raw Messages | `/mavros/state` | Armed / mode status |
 
 ---
 
-## Running wind scripts
+## 5. Run a Wind Script
 
-Wind scripts connect via pymavlink and update `SIM_WIND_SPD`, `SIM_WIND_DIR`, and
-`SIM_WIND_TURBULANCE` in real time.  Run them on your **Windows host** (requires
-`pip install pymavlink`) or from inside the SITL container.
-
-### From your Windows host
-
-Mission Planner uses port 14550, so wind scripts from Windows connect on port **14552**
-(mapped to the container's internal MAVLink listener on 14550).
-
-```powershell
-# Install pymavlink once
-pip install pymavlink
-
-# Steady 6 m/s westerly
-python scripts/wind/steady.py --port 14552 --speed 6 --dir 270
-
-# Gusty south-westerly with ±3 m/s gusts and ±20° direction variance
-python scripts/wind/gusty.py --port 14552 --speed 7 --dir 225 --gust-sigma 3 --dir-sigma 20
-
-# Direction oscillates ±30° over a 2-minute period
-python scripts/wind/sinusoidal.py --port 14552 --speed 5 --dir 270 --dir-amp 30 --period 120
-```
-
-### From inside the SITL container
+Wind scripts set the simulated wind speed and direction in real time. Open a **new PowerShell terminal** and enter the SITL container:
 
 ```powershell
 docker exec -it sailboat-sitl bash
-python3 /wind_scripts/steady.py --host sitl --speed 6 --dir 270
 ```
 
-### Writing a custom wind profile
+Inside the container, run any of the scripts under `/wind_scripts/`:
 
-Copy `scripts/wind/custom_template.py`, rename it, and override `_compute_wind()`:
+```bash
+# Steady 6 m/s westerly
+python3 /wind_scripts/steady.py --speed 6 --dir 270
+
+# Gusty south-westerly
+python3 /wind_scripts/gusty.py --speed 7 --dir 225 --gust-sigma 3 --dir-sigma 20
+
+# Sinusoidal direction shift
+python3 /wind_scripts/sinusoidal.py --speed 5 --dir 270 --dir-amp 30 --period 120
+```
+
+Wind changes appear immediately in Mission Planner's wind display. Press **Ctrl+C** to stop the script (wind holds at its last value).
+
+---
+
+## 6. Run the Example Planner Node
+
+The example planner arms the boat, switches to GUIDED mode, and sails to a waypoint 300 m south of the home position.
+
+Open a **new PowerShell terminal** and enter the ROS 2 container:
+
+```powershell
+docker exec -it sailboat-ros2 bash
+```
+
+Inside the container, build and run the workspace:
+
+```bash
+cd /ros2_ws
+colcon build --symlink-install
+source install/setup.bash
+ros2 run sailboat_planning example_planner
+```
+
+You should see the boat arm, switch modes, and begin moving toward the waypoint. The waypoint trail appears in Foxglove. Press **Ctrl+C** to stop — the node will disarm the boat automatically.
+
+> The `ros2_ws/` folder is volume-mounted from your Windows machine. You can edit `.py` files in VS Code and re-run without rebuilding (thanks to `--symlink-install`).
+
+---
+
+## 7. Stop or Reset
+
+**Stop the simulation:**
+
+```powershell
+docker compose down        # stop and remove containers
+docker compose stop        # pause without removing
+```
+
+**Reset — wipe EEPROM and reload all parameters from `.parm` files:**
+
+```powershell
+$env:WIPE_EEPROM="true"; docker compose restart sitl; Remove-Item env:WIPE_EEPROM
+```
+
+**Move the home position:** edit `SIM_HOME_LAT` / `SIM_HOME_LON` in `.env`, then restart.
+
+---
+
+---
+
+## Development Reference
+
+### Tuning Boat Parameters
+
+Parameters are loaded from files in `config/` on every restart (EEPROM is wiped by default):
+
+| File | Purpose |
+|------|---------|
+| `config/boat_params.parm` | Sailboat geometry, sail controller, rudder PID |
+| `config/sitl_defaults.parm` | Starting wind, GPS/IMU sensor noise |
+| `config/physics_tuning.parm` | Waves, tidal current, wind scaling — with full inline documentation |
+
+Edit on Windows in VS Code, then restart the SITL container to apply:
+
+```powershell
+docker compose restart sitl
+```
+
+Key parameters to tune:
+
+| Parameter | What it controls |
+|-----------|-----------------|
+| `SAIL_NO_GO_ANGLE` | Half-width of the no-go zone (degrees) |
+| `SAIL_ANGLE_IDEAL` | Sail angle of attack for maximum drive |
+| `SAIL_XTRACK_MAX` | Cross-track error that triggers a tack (metres) |
+| `WP_RADIUS` | Waypoint acceptance circle radius (metres) |
+| `ATC_STR_RAT_P/I/D` | Rudder heading PID gains |
+
+> Parameters changed live via Mission Planner (Config → Full Parameter List → Write Params) are stored in the container's EEPROM only and are lost on restart. Copy tuned values back into `config/boat_params.parm` to make them permanent.
+
+### Writing a Custom Wind Profile
+
+Copy `scripts/wind/custom_template.py` (it lives at `/wind_scripts/custom_template.py` inside the container) and override `_compute_wind()`:
 
 ```python
 def _compute_wind(self, elapsed_seconds: float):
-    # elapsed_seconds counts from when run() was called
     speed = 5.0 + 2.0 * my_weather_model(elapsed_seconds)
     direction = 270.0
     turbulence = 0.15
     return speed, direction, turbulence
 ```
 
-### Wind direction convention
+Run it from inside the SITL container:
 
-```
-        0° (N)
-        ↑
-270° ───┼─── 90°    Degrees = where wind is coming FROM
-        ↓
-       180° (S)
+```bash
+docker exec -it sailboat-sitl bash
+python3 /wind_scripts/my_custom_wind.py --speed 5 --dir 270
 ```
 
----
-
-## ROS2 development
-
-### Entering the container
-
-```powershell
-docker exec -it sailboat-ros2 bash
-```
-
-ROS2 Humble and MAVROS are automatically sourced in every bash session.
-
-### Building your workspace
+### Adding a New ROS 2 Package
 
 ```bash
 # Inside the ros2 container
-cd /ros2_ws
-colcon build --symlink-install
-source install/setup.bash
-```
-
-Because `./ros2_ws/` is volume-mounted, files you edit on Windows are immediately
-visible inside the container — no rebuild needed for Python changes when using
-`--symlink-install`.
-
-### Running the example planner node
-
-```bash
-# Inside ros2 container, after colcon build
-ros2 run sailboat_planning example_planner
-```
-
-You should see position and wind logs in the terminal.
-
-### Monitoring MAVROS topics
-
-```bash
-# List all MAVROS topics
-ros2 topic list | grep mavros
-
-# Live GPS fix
-ros2 topic echo /mavros/global_position/global
-
-# Wind vector
-ros2 topic echo /mavros/wind_estimation
-
-# Vehicle state (armed/mode)
-ros2 topic echo /mavros/state
-```
-
-### Adding a new ROS2 package
-
-```bash
-# Inside ros2 container
 cd /ros2_ws/src
 ros2 pkg create my_algorithm \
     --build-type ament_python \
@@ -293,100 +214,84 @@ cd /ros2_ws
 colcon build --packages-select my_algorithm --symlink-install
 ```
 
-### Arming and switching to GUIDED mode
+### Changing Hardcoded Physics Constants
 
-From Python (inside your node):
-
-```python
-# Use the arm_and_guide() helper in SailboatPlannerNode, or call services directly:
-ros2 service call /mavros/set_mode mavros_msgs/srv/SetMode "{custom_mode: GUIDED}"
-ros2 service call /mavros/cmd/arming mavros_msgs/srv/CommandBool "{value: true}"
-```
-
----
-
-## Tuning boat parameters
-
-All ArduPilot parameters for the sailboat are in [config/boat_params.parm](config/boat_params.parm).
-Edit them on Windows with any text editor, then restart the simulation to apply:
+Mass, sail area, and turning circle are compiled into the ArduPilot SITL binary. See `config/physics_tuning.parm` (Section 0) for the exact values, file locations, and `sed` patch examples. Changing them requires editing `Dockerfile.sitl` and rebuilding:
 
 ```powershell
-# Restart SITL container (fast — no rebuild)
-docker compose restart sitl
-
-# Or do a full wipe + reload:
-./scripts/reset_sim.sh
+docker compose build sitl   # ~25–40 min first time
+docker compose up
 ```
 
-Key parameters to tune for your boat:
-
-| Parameter | What it controls | Where to start |
-|-----------|-----------------|----------------|
-| `SAIL_NO_GO_ANGLE` | Half-width of the no-go zone | 40° (racing), 50° (cruiser) |
-| `SAIL_ANGLE_IDEAL` | Sail angle of attack for max drive | 20–30° |
-| `SAIL_HEEL_ANGLE` | Heel angle that triggers reefing | Stability-dependent |
-| `WP_RADIUS` | Waypoint acceptance circle (m) | 5–15 m |
-| `CRUISE_SPEED` | Target boat speed (m/s) | 1.5–3 m/s |
-| `ATC_STR_RAT_P/I/D` | Rudder heading PID | Tune to boat response |
-
-> **Tip**: You can change parameters live via Mission Planner (Config → Full Parameter List →
-> Write Params). Those changes go to the in-container EEPROM only. Because `WIPE_EEPROM=true`,
-> they are lost on the next restart. To make a tuned value permanent, copy it manually into
-> [config/boat_params.parm](config/boat_params.parm) on Windows.
-
----
-
-## Resetting the simulation
-
-Full parameter wipe (loads only what is in the `.parm` files):
+### Rebuilding Individual Images
 
 ```powershell
-# PowerShell — from the sailboat-sim directory
-$env:WIPE_EEPROM="true"; docker compose restart sitl; Remove-Item env:WIPE_EEPROM
-```
-
-Or use the helper script (Git Bash / WSL):
-
-```bash
-./scripts/reset_sim.sh
-```
-
-To move the home position: edit `SIM_HOME_LAT` / `SIM_HOME_LON` in `.env`, then restart.
-
----
-
-## Stopping the simulation
-
-```powershell
-docker compose down        # stop and remove containers (data is lost)
-docker compose stop        # pause without removing
-docker compose down --rmi local   # also remove built images (frees disk)
+docker compose build sitl   # rebuild only the SITL image
+docker compose build ros2   # rebuild only the ROS 2 image
 ```
 
 ---
 
-## Project layout
+## Architecture
+
+```
+Windows host
+  ├─ Mission Planner ─────── UDP 14550 ◄── MAVProxy udpout (push to host)
+  ├─ Wind scripts ─────────── UDP 14552 → Docker port → MAVProxy udpin
+  └─ Foxglove Studio ──────── WS  8765  ◄── foxglove_bridge (in ros2 container)
+
+                    ┌──────────────────────────────┐
+                    │  sitl container               │
+                    │  ArduPilot Rover 4.5 SITL     │
+                    │  (sailboat model)             │
+                    │  MAVProxy                     │
+                    │    ├─ udpout→host:14550  ──────────► Mission Planner
+                    │    ├─ udpin:0.0.0.0:14550 ◄─────── Wind scripts (14552)
+                    │    └─ udpout→ros2:14551   ──────► MAVROS
+                    └──────────────────────────────┘
+                               │ sailnet (Docker bridge)
+                    ┌──────────────────────────────┐
+                    │  ros2 container               │
+                    │  ROS 2 Humble + MAVROS        │
+                    │  foxglove_bridge :8765 ─────────────► Foxglove Studio
+                    │  ros2_ws/ (volume-mounted)    │
+                    └──────────────────────────────┘
+```
+
+Two Docker containers share a private Docker network (`sailnet`):
+
+| Container | Role |
+|-----------|------|
+| `sailboat-sitl` | ArduPilot Rover SITL + sailboat physics model + MAVProxy router |
+| `sailboat-ros2` | ROS 2 Humble + MAVROS bridge + Foxglove bridge + your planning workspace |
+
+**Key design decisions:**
+- `sim_vehicle.py` is bypassed — `ardurover` runs directly so the container doesn't exit when stdin closes.
+- MAVProxy uses `udpout` (push) to Mission Planner so there is no Docker port binding conflict.
+- `sailboat.parm` (ArduPilot's built-in sail physics defaults) is explicitly included in the defaults chain — without it the boat does not respond to wind.
+- `WIPE_EEPROM=true` by default so parameters always reload from `.parm` files on restart.
+
+---
+
+## Project Layout
 
 ```
 sailboat-sim/
 ├── docker-compose.yml          — Service definitions and port mappings
-├── .env                        — Editable config (home position, ports, ArduPilot tag)
+├── .env                        — Home position, ports, ArduPilot branch tag
 ├── Dockerfile.sitl             — ArduPilot SITL image (Ubuntu 22.04 + waf build)
-├── Dockerfile.ros2             — ROS2 Humble + MAVROS + foxglove_bridge image
-├── .dockerignore
-├── .gitignore
-├── foxglovelayout.json         — Foxglove Studio saved layout (GPS track + waypoint trail)
+├── Dockerfile.ros2             — ROS 2 Humble + MAVROS + foxglove_bridge image
+├── foxglovelayout.json         — Foxglove Studio saved layout
 │
 ├── config/
-│   ├── boat_params.parm        — Sailboat ArduPilot parameters (edit for your boat)
+│   ├── boat_params.parm        — Sailboat parameters (edit for your boat)
 │   ├── sitl_defaults.parm      — SITL sensor noise + starting wind
-│   └── physics_tuning.parm     — Environment conditions + realism tuning (waves, tide,
-│                                  hardcoded-limit documentation, Beaufort reference)
+│   └── physics_tuning.parm     — Waves, tide, wind scaling + hardcoded-constant docs
 │
 ├── scripts/
 │   ├── start_sitl.sh           — SITL container entrypoint
-│   ├── start_ros2.sh           — ROS2 container entrypoint (MAVROS + foxglove_bridge)
-│   ├── reset_sim.sh            — Force EEPROM wipe and restart
+│   ├── start_ros2.sh           — ROS 2 container entrypoint
+│   ├── reset_sim.sh            — Force EEPROM wipe + restart
 │   └── wind/
 │       ├── wind_base.py        — pymavlink base class (shared by all scripts)
 │       ├── steady.py           — Constant wind
@@ -394,19 +299,16 @@ sailboat-sim/
 │       ├── sinusoidal.py       — Sinusoidal speed/direction variation
 │       └── custom_template.py  — Template for custom profiles
 │
-└── ros2_ws/                    — Volume-mounted ROS2 workspace
+└── ros2_ws/                    — Volume-mounted ROS 2 workspace
     └── src/
         └── sailboat_planning/  — Example package (copy and extend)
             ├── package.xml
             ├── setup.py
-            ├── setup.cfg              — routes console_scripts to lib/ (required by ros2 run)
-            ├── resource/
-            │   └── sailboat_planning  — ament resource index marker
+            ├── setup.cfg
+            ├── resource/sailboat_planning
             └── sailboat_planning/
                 ├── __init__.py
                 └── example_planner_node.py
-                                       — subscribes GPS + wind, arms in GUIDED, sends waypoints
-                                       — publishes /sailboat/target (NavSatFix) for Foxglove map
 ```
 
 ---
@@ -415,38 +317,52 @@ sailboat-sim/
 
 ### Mission Planner says "No Heartbeat Packets Received"
 
-1. Confirm the `sitl` container is running and healthy:
+1. Confirm the `sitl` container is running:
    ```powershell
    docker compose ps
    docker compose logs sitl
    ```
-2. Confirm port 14550 UDP is not blocked by Windows Firewall.  
-   In PowerShell (Admin): `netsh advfirewall firewall add rule name="ArduPilot SITL" protocol=UDP dir=in localport=14550 action=allow`
-3. In Mission Planner verify: UDP connection, host `127.0.0.1`, port `14550`.
+2. Allow inbound UDP 14550 through Windows Firewall (run PowerShell as Administrator):
+   ```powershell
+   netsh advfirewall firewall add rule name="ArduPilot SITL" protocol=UDP dir=in localport=14550 action=allow
+   ```
+3. In Mission Planner verify: **UDP** connection, host blank or `0.0.0.0`, port **14550**.
 
 ### MAVROS shows "No heartbeat from FCU"
 
-The ros2 container starts before the SITL binary finishes booting (~30 s).
-Wait a minute and check logs: `docker compose logs -f ros2`.  
-MAVROS automatically reconnects once the SITL is ready.
+The ROS 2 container starts before the SITL binary finishes booting (~30 s). Wait a minute, then check: `docker compose logs -f ros2`. MAVROS reconnects automatically once SITL is ready.
 
-### `colcon build` fails with missing package
+### Wind script says "Connection timed out"
+
+- Confirm the `sitl` container is running: `docker compose ps`
+- Run the script from inside the SITL container (not from Windows):
+  ```powershell
+  docker exec -it sailboat-sitl bash
+  python3 /wind_scripts/steady.py --speed 6 --dir 270
+  ```
+
+### `ros2 run` reports "No executable found"
+
+The workspace needs to be built inside the container:
+```bash
+docker exec -it sailboat-ros2 bash
+cd /ros2_ws
+rm -rf build/ install/ log/   # clear stale artifacts if present
+colcon build --symlink-install
+source install/setup.bash
+ros2 run sailboat_planning example_planner
+```
+
+### `colcon build` fails with a missing package
 
 ```bash
-# Inside ros2 container
 apt-get install -y ros-humble-<package-name>
 colcon build --symlink-install
 ```
 
-### Wind script says "Connection timed out"
+### Docker build fails at the waf step
 
-- Ensure the SITL container is running.
-- Verify your host Python can reach port 14550: `python -c "import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.sendto(b'x',(\"127.0.0.1\",14550)); print('ok')"`
-- Run the script from inside the container instead: `docker exec -it sailboat-sitl python3 /wind_scripts/steady.py`
-
-### Docker build fails at waf step
-
-This usually means a network issue during package download.  Run:
+Usually a network issue during package download. Retry with:
 ```powershell
 docker compose build --no-cache sitl
 ```
@@ -457,11 +373,7 @@ Edit `ARDUPILOT_TAG` in `.env` then rebuild:
 ```powershell
 docker compose build sitl
 ```
-Valid values (branch names on https://github.com/ArduPilot/ardupilot):
-- `Rover-4.5` — latest stable branch (default)
-- `Rover-4.4`, `Rover-4.3` — older stable branches
-- `master` — bleeding edge
-- A specific release tag, e.g. `ArduRover-4.5.7`
+Valid values: `Rover-4.5` (default), `Rover-4.4`, `Rover-4.3`, `master`, or a specific tag like `ArduRover-4.5.7`.
 
 ---
 
